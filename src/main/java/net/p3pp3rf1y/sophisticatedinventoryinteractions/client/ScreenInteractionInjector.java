@@ -53,7 +53,6 @@ import static net.p3pp3rf1y.sophisticatedcore.client.ClientEventHandler.TRANSFER
 import static net.p3pp3rf1y.sophisticatedcore.client.ClientEventHandler.isActiveAndMatchesIgnoringShift;
 
 public class ScreenInteractionInjector {
-	private static final int DISABLED_SLOT_X_POS = -2000;
 	private static final int BUTTON_GAP = 0;
 	private static final int BUTTON_SIZE = 12;
 	private static final int SLOT_SIZE = 18;
@@ -202,12 +201,13 @@ public class ScreenInteractionInjector {
 		if (!(event.getScreen() instanceof AbstractContainerScreen<?> screen)) {
 			return;
 		}
+		GuiGraphicsExtractor graphics = event.getGuiGraphics();
 		if (screen instanceof StorageScreenBase<?> storageScreen) {
 			SophisticatedScreenState sophisticatedState = sophisticatedStates.get(storageScreen);
 			if (sophisticatedState != null) {
 				updateSophisticatedLayout(storageScreen, sophisticatedState);
 				if (sophisticatedState.sortPlayerButton != null && !layoutEditor.isActive(screen)) {
-					sophisticatedState.sortPlayerButton.extractTooltip(storageScreen, event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+					sophisticatedState.sortPlayerButton.extractTooltip(storageScreen, graphics, graphics.mouseX(), graphics.mouseY());
 				}
 			}
 			renderLayoutEditor(event, screen);
@@ -220,7 +220,7 @@ public class ScreenInteractionInjector {
 		if (playerOnlyState != null) {
 			updateDynamicLayout(screen, playerOnlyState);
 			if (!layoutEditor.isActive(screen)) {
-				playerOnlyState.sortPlayerButton.extractTooltip(screen, event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+				playerOnlyState.sortPlayerButton.extractTooltip(screen, graphics, graphics.mouseX(), graphics.mouseY());
 			}
 		}
 		if (state == null) {
@@ -232,10 +232,10 @@ public class ScreenInteractionInjector {
 		applySearchFilter(state);
 		updateNoResultsBackgroundColor(state);
 		if (state.searchBox != null) {
-			state.searchBox.extractRenderStateInLatePass(event.getGuiGraphics(), event.getMouseX(), event.getMouseY(), 0);
+			state.searchBox.extractRenderStateInLatePass(graphics, graphics.mouseX(), graphics.mouseY(), 0);
 		}
 		if (state.noResultsLabel != null) {
-			state.noResultsLabel.extractRenderStateInLatePass(event.getGuiGraphics(), event.getMouseX(), event.getMouseY(), 0);
+			state.noResultsLabel.extractRenderStateInLatePass(graphics, graphics.mouseX(), graphics.mouseY(), 0);
 		}
 		if (!layoutEditor.isActive(screen)) {
 			renderTooltips(event, state);
@@ -330,9 +330,11 @@ public class ScreenInteractionInjector {
 				GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, 4);
 		int sampleGeneration = state.noResultsSampleGeneration;
 		state.noResultsSamplePending = true;
-		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(colorTexture, pixelBuffer, 0L, () -> {
+		RenderSystem.getDevice().createCommandEncoder().copyTextureToBuffer(colorTexture, pixelBuffer, 0L, 0, fbX, fbY, 1, 1);
+		RenderSystem.queueFencedTask(() -> {
 			try (GpuBufferSlice.MappedView mappedPixel = pixelBuffer.map(true, false)) {
-				if (states.get(state.screen) == state && state.noResultsSampleGeneration == sampleGeneration && state.noResultsLabel.isVisibleLabel()) {
+				if (acceptsNoResultsSample(state, states.get(state.screen), sampleGeneration, state.noResultsSampleGeneration,
+						state.noResultsLabel.isVisibleLabel())) {
 					var data = mappedPixel.data();
 					state.noResultsSampledBackgroundColor = 0xFF000000 | Byte.toUnsignedInt(data.get(0)) << 16 | Byte.toUnsignedInt(data.get(1)) << 8
 							| Byte.toUnsignedInt(data.get(2));
@@ -342,13 +344,18 @@ public class ScreenInteractionInjector {
 				pixelBuffer.close();
 				state.noResultsSamplePending = false;
 			}
-		}, 0, fbX, fbY, 1, 1);
+		});
+	}
+
+	static boolean acceptsNoResultsSample(Object scheduledState, @Nullable Object activeState, int scheduledGeneration, int activeGeneration,
+			boolean labelVisible) {
+		return scheduledState == activeState && scheduledGeneration == activeGeneration && labelVisible;
 	}
 
 	private void renderTooltips(ScreenEvent.Render.Post event, InjectedScreenState state) {
-		int mouseX = event.getMouseX();
-		int mouseY = event.getMouseY();
 		GuiGraphicsExtractor guiGraphics = event.getGuiGraphics();
+		int mouseX = guiGraphics.mouseX();
+		int mouseY = guiGraphics.mouseY();
 		if (state.searchBox != null) {
 			state.searchBox.extractTooltip(state.screen, guiGraphics, mouseX, mouseY);
 		}
@@ -387,40 +394,47 @@ public class ScreenInteractionInjector {
 		}
 		int visibleSlots = 0;
 		int nextVisiblePosition = 0;
+		boolean positionsChanged = false;
 		for (int slotIndex : state.filteredContainerSlotIndexes) {
 			Slot slot = state.screen.getMenu().getSlot(slotIndex);
 			if (slot.hasItem() && SearchPhraseMatcher.matches(Minecraft.getInstance(), slot.getItem(), phrase)) {
 				SlotPosition targetPosition = state.containerVisiblePositions.get(nextVisiblePosition);
-				setSlotPositionIfDifferent(slot, targetPosition.x(), targetPosition.y());
+				positionsChanged |= setSlotPositionIfDifferent(slot, targetPosition.x(), targetPosition.y());
 				nextVisiblePosition++;
 				visibleSlots++;
-			} else if (slot.x != DISABLED_SLOT_X_POS) {
-				slot.x = DISABLED_SLOT_X_POS;
+			} else if (slot.x != SearchSlotWidgets.HIDDEN_SLOT_X) {
+				slot.x = SearchSlotWidgets.HIDDEN_SLOT_X;
+				positionsChanged = true;
 			}
 		}
+		state.searchSlotWidgets.sync(state.screen, state.filteredContainerSlotIndexesSet, state.screen.getLeftPos(), state.screen.getTopPos(), positionsChanged,
+				true);
 		if (state.noResultsLabel != null) {
 			state.noResultsLabel.setVisible(visibleSlots == 0);
 		}
 	}
 
 	private void restoreSlotPositions(InjectedScreenState state) {
+		boolean positionsChanged = false;
 		for (int slotIndex : state.filteredContainerSlotIndexes) {
 			SlotPosition originalPosition = state.originalSlotPositions.get(slotIndex);
 			if (originalPosition == null) {
 				continue;
 			}
 			Slot slot = state.screen.getMenu().getSlot(slotIndex);
-			setSlotPositionIfDifferent(slot, originalPosition.x(), originalPosition.y());
+			positionsChanged |= setSlotPositionIfDifferent(slot, originalPosition.x(), originalPosition.y());
 		}
+		state.searchSlotWidgets.sync(state.screen, state.filteredContainerSlotIndexesSet, state.screen.getLeftPos(), state.screen.getTopPos(), positionsChanged,
+				false);
 	}
 
-	private void setSlotPositionIfDifferent(Slot slot, int x, int y) {
-		if (slot.x != x) {
-			slot.x = x;
+	private boolean setSlotPositionIfDifferent(Slot slot, int x, int y) {
+		if (slot.x == x && slot.y == y) {
+			return false;
 		}
-		if (slot.y != y) {
-			slot.y = y;
-		}
+		slot.x = x;
+		slot.y = y;
+		return true;
 	}
 
 	public void onMouseButtonPressed(ScreenEvent.MouseButtonPressed.Pre event) {
@@ -450,7 +464,7 @@ public class ScreenInteractionInjector {
 			return;
 		}
 
-		Slot slot = screen.getHoveredSlot();
+		Slot slot = screen.getRawHoveredSlot();
 		if (slot == null) {
 			return;
 		}
@@ -550,11 +564,11 @@ public class ScreenInteractionInjector {
 	private Slot getHoveredSlot(AbstractContainerScreen<?> screen) {
 		if (screen instanceof StorageScreenBase<?> storageScreen) {
 			Minecraft mc = Minecraft.getInstance();
-			double mouseX = mc.mouseHandler.xpos() * mc.getWindow().getGuiScaledWidth() / mc.getWindow().getScreenWidth();
-			double mouseY = mc.mouseHandler.ypos() * mc.getWindow().getGuiScaledHeight() / mc.getWindow().getScreenHeight();
+			double mouseX = mc.mouseHandler.getScaledXPos(mc.getWindow());
+			double mouseY = mc.mouseHandler.getScaledYPos(mc.getWindow());
 			return storageScreen.findSlot(mouseX, mouseY);
 		}
-		return screen.getHoveredSlot();
+		return screen.getRawHoveredSlot();
 	}
 
 	private boolean matchesSortKeybind(InputConstants.Key inputKey) {
@@ -675,7 +689,8 @@ public class ScreenInteractionInjector {
 			groups.add(new LayoutAdjustmentEditor.Group(Anchor.PLAYER, () -> widgetBounds(playerWidgets),
 					(dx, dy) -> playerWidgets.forEach(widget -> moveWidget(widget, dx, dy))));
 		}
-		layoutEditor.render(screen, groups, event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+		GuiGraphicsExtractor graphics = event.getGuiGraphics();
+		layoutEditor.render(screen, groups, graphics, graphics.mouseX(), graphics.mouseY());
 		if (layoutEditor.isActive(screen) && state != null) {
 			if (state.searchBox != null) {
 				state.searchBox.setFocused(false);
@@ -726,8 +741,8 @@ public class ScreenInteractionInjector {
 		screen.setTransferButtonsOffset(offset.x() - reserve, offset.y());
 		screen.getTransferToInventoryButtonPosition().ifPresent(position -> {
 			if (state.sortPlayerButton != null) {
-				Offset legacy = ScreenLayoutOffsets.parse(screen.getClass().getName(), Config.CLIENT.playerSortOffsetOverrides.get());
-				state.sortPlayerButton.setPosition(new Position(position.x() + reserve + legacy.x(), position.y() + legacy.y()));
+				Offset playerSortOffset = ScreenLayoutOffsets.parse(screen.getClass().getName(), Config.CLIENT.playerSortOffsetOverrides.get());
+				state.sortPlayerButton.setPosition(new Position(position.x() + reserve + playerSortOffset.x(), position.y() + playerSortOffset.y()));
 			}
 		});
 	}
@@ -863,6 +878,7 @@ public class ScreenInteractionInjector {
 		private final AbstractContainerScreen<?> screen;
 		private final List<Integer> filteredContainerSlotIndexes;
 		private final Set<Integer> filteredContainerSlotIndexesSet;
+		private final SearchSlotWidgets searchSlotWidgets = new SearchSlotWidgets();
 		private final List<SlotPosition> containerVisiblePositions;
 		private final SlotPosition containerTopLeftSlotPosition;
 		private final Map<Integer, SlotPosition> originalSlotPositions;

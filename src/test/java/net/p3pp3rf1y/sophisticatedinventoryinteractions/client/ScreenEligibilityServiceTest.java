@@ -77,8 +77,7 @@ class ScreenEligibilityServiceTest {
 				true, false);
 
 		EligibilityDecision containerDecision = service.evaluate(smallMachine, Config.DefaultPolicy.ALLOW_BY_DEFAULT, 9, List.of(), List.of());
-		EligibilityDecision transferDecision = service.evaluateTransfers(smallMachine, Config.DefaultPolicy.ALLOW_BY_DEFAULT, List.of(), List.of(), List.of(),
-				List.of());
+		EligibilityDecision transferDecision = service.evaluateTransfers(smallMachine, Config.DefaultPolicy.ALLOW_BY_DEFAULT, List.of(), List.of());
 
 		assertFalse(containerDecision.eligible());
 		assertTrue(transferDecision.eligible());
@@ -89,54 +88,48 @@ class ScreenEligibilityServiceTest {
 		ScreenEligibilityService service = new ScreenEligibilityService();
 		List<String> included = List.of("example.screen.*");
 
-		EligibilityDecision decision = service.evaluateTransfers(CRAFTING_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, included, List.of(), List.of(),
-				List.of());
+		EligibilityDecision decision = service.evaluateTransfers(CRAFTING_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, included, List.of());
 
 		assertFalse(decision.eligible());
 	}
 
 	@Test
-	void evaluateTransfersRejectsScreenMatchingLegacyExclusion() {
+	void evaluateTransfersRejectsScreenMatchingScopedExclusion() {
 		ScreenEligibilityService service = new ScreenEligibilityService();
-		List<String> legacyExcluded = List.of("example.screen.*");
+		List<String> excluded = List.of("example.screen.*");
 
-		EligibilityDecision decision = service.evaluateTransfers(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, List.of(), List.of(), List.of(),
-				legacyExcluded);
+		EligibilityDecision decision = service.evaluateTransfers(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, List.of(), excluded);
 
 		assertFalse(decision.eligible());
 	}
 
 	@Test
-	void evaluateGroupRulesAllowsScopedInclusionDespiteLegacyExclusion() {
+	void evaluateScreenRulesAllowsScopedInclusionDespiteDenyByDefault() {
 		ScreenEligibilityService service = new ScreenEligibilityService();
 		List<String> included = List.of("example.screen.StorageScreen");
-		List<String> legacyExcluded = List.of("example.screen.*");
 
-		EligibilityDecision decision = service.evaluateGroupRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, included, List.of(), List.of(),
-				legacyExcluded);
+		EligibilityDecision decision = service.evaluateScreenRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.DENY_BY_DEFAULT, included, List.of());
 
 		assertTrue(decision.eligible());
 	}
 
 	@Test
-	void evaluateGroupRulesUsesLegacyExclusionWithoutMatchingScopedRule() {
+	void evaluateScreenRulesUsesDefaultPolicyWithoutMatchingScopedRule() {
 		ScreenEligibilityService service = new ScreenEligibilityService();
-		List<String> legacyExcluded = List.of("example.screen.*");
+		List<String> excluded = List.of("another.screen.*");
 
-		EligibilityDecision decision = service.evaluateGroupRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, List.of(), List.of(), List.of(),
-				legacyExcluded);
+		EligibilityDecision decision = service.evaluateScreenRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.DENY_BY_DEFAULT, List.of(), excluded);
 
 		assertFalse(decision.eligible());
 	}
 
 	@Test
-	void evaluateGroupRulesExcludesScreenWhenBothScopedIncludeAndExcludeMatch() {
+	void evaluateScreenRulesExcludesScreenWhenBothScopedIncludeAndExcludeMatch() {
 		ScreenEligibilityService service = new ScreenEligibilityService();
 		List<String> included = List.of("example.screen.*");
 		List<String> excluded = List.of("example.screen.StorageScreen");
 
-		EligibilityDecision decision = service.evaluateGroupRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, included, excluded, List.of(),
-				List.of());
+		EligibilityDecision decision = service.evaluateScreenRules(ELIGIBLE_SCREEN, Config.DefaultPolicy.ALLOW_BY_DEFAULT, included, excluded);
 
 		assertFalse(decision.eligible());
 	}

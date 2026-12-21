@@ -75,7 +75,7 @@ class SlotRegionClassifierTest {
 		}
 
 		private void addStorageSlot(Container container, int containerSlot) {
-			addSlot(new Slot(container, containerSlot, 0, 0));
+			addSlot(new Slot(container, containerSlot, 0, 0, Slot.Section.CONTAINER));
 		}
 
 		@Override

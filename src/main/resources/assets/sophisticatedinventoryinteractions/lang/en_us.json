@@ -35,8 +35,6 @@
   "sophisticatedinventoryinteractions.configuration.compatibility": "Compatibility",
   "sophisticatedinventoryinteractions.configuration.defaultScreenPolicy": "Default Screen Policy",
   "sophisticatedinventoryinteractions.configuration.minimumActionableContainerSlots": "Minimum Usable Slots",
-  "sophisticatedinventoryinteractions.configuration.exclude.screenClasses": "Blocked Screens",
-  "sophisticatedinventoryinteractions.configuration.include.screenClasses": "Allowed Screens",
   "sophisticatedinventoryinteractions.configuration.slotExclusions.screenSlotOverrides": "Screen Slot Exclusions",
   "sophisticatedinventoryinteractions.configuration.defaultPolicy.deny_by_default": "Deny by Default",
   "sophisticatedinventoryinteractions.configuration.defaultPolicy.allow_by_default": "Allow by Default"

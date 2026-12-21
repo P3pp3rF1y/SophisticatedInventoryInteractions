@@ -26,16 +26,16 @@ public class ScreenEligibilityService {
 
 	public EligibilityDecision evaluateTransfers(EligibilityDescriptor descriptor) {
 		return evaluateTransfers(descriptor, Config.CLIENT.defaultScreenPolicy.get(), ScreenControlScope.TRANSFERS.included().get(),
-				ScreenControlScope.TRANSFERS.excluded().get(), Config.CLIENT.includeScreenClasses.get(), Config.CLIENT.excludeScreenClasses.get());
+				ScreenControlScope.TRANSFERS.excluded().get());
 	}
 
 	EligibilityDecision evaluateTransfers(EligibilityDescriptor descriptor, Config.DefaultPolicy policy, List<? extends String> included,
-			List<? extends String> excluded, List<? extends String> legacyIncluded, List<? extends String> legacyExcluded) {
+			List<? extends String> excluded) {
 		if (descriptor.sophisticatedNativeScreen() || descriptor.hasCraftingRegion() || descriptor.actionableContainerSlotCount() == 0
 				|| !descriptor.hasContainerRegion() || !descriptor.hasPlayerRegion() || !descriptor.hasContainerAnchor() || !descriptor.hasPlayerAnchor()) {
 			return EligibilityDecision.deny("structural_safety_deny");
 		}
-		return evaluateGroupRules(descriptor, policy, included, excluded, legacyIncluded, legacyExcluded);
+		return evaluateScreenRules(descriptor, policy, included, excluded);
 	}
 
 	public EligibilityDecision evaluatePlayerSort(EligibilityDescriptor descriptor, SlotRegions regions) {
@@ -47,22 +47,12 @@ public class ScreenEligibilityService {
 
 	private EligibilityDecision evaluateGroupRules(EligibilityDescriptor descriptor, ScreenControlScope scope) {
 		boolean player = scope == ScreenControlScope.PLAYER_SORT;
-		return evaluateGroupRules(descriptor, player ? Config.DefaultPolicy.ALLOW_BY_DEFAULT : Config.CLIENT.defaultScreenPolicy.get(), scope.included().get(),
-				scope.excluded().get(), player ? List.of() : Config.CLIENT.includeScreenClasses.get(),
-				player ? List.of() : Config.CLIENT.excludeScreenClasses.get());
+		return evaluateScreenRules(descriptor, player ? Config.DefaultPolicy.ALLOW_BY_DEFAULT : Config.CLIENT.defaultScreenPolicy.get(), scope.included().get(),
+				scope.excluded().get());
 	}
 
-	EligibilityDecision evaluateGroupRules(EligibilityDescriptor descriptor, Config.DefaultPolicy policy, List<? extends String> included,
-			List<? extends String> excluded, List<? extends String> legacyIncluded, List<? extends String> legacyExcluded) {
-		String className = descriptor.screenClassName();
-		if (className != null && (matchesClassRule(included, className) || matchesClassRule(excluded, className))) {
-			return evaluateScreenRules(descriptor, policy, included, excluded);
-		}
-		return evaluateScreenRules(descriptor, policy, legacyIncluded, legacyExcluded);
-	}
-
-	private EligibilityDecision evaluateScreenRules(EligibilityDescriptor descriptor, Config.DefaultPolicy defaultPolicy,
-			List<? extends String> includedScreenClasses, List<? extends String> excludedScreenClasses) {
+	EligibilityDecision evaluateScreenRules(EligibilityDescriptor descriptor, Config.DefaultPolicy defaultPolicy, List<? extends String> includedScreenClasses,
+			List<? extends String> excludedScreenClasses) {
 		String screenClassName = descriptor.screenClassName();
 		if (screenClassName == null) {
 			return EligibilityDecision.deny("missing_screen_class");

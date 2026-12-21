@@ -12,6 +12,8 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
+import net.minecraft.commands.suggestions.SerializableCustomSuggestion;
+import net.minecraft.commands.suggestions.SuggestionContext;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.common.ModConfigSpec;
 import net.p3pp3rf1y.sophisticatedinventoryinteractions.Config;
@@ -33,6 +35,19 @@ import java.util.function.Function;
 public class ClientScreenCommands {
 	private final ClientScreenHistory screenHistory;
 	private final LayoutAdjustmentEditor layoutEditor;
+	private final SerializableCustomSuggestion screenClassSuggestion = new SerializableCustomSuggestion() {
+		private final Type<SerializableCustomSuggestion> type = SerializableCustomSuggestion.singletonType(this);
+
+		@Override
+		public Type<SerializableCustomSuggestion> type() {
+			return type;
+		}
+
+		@Override
+		public CompletableFuture<Suggestions> generate(CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder) {
+			return suggestScreenClasses(builder);
+		}
+	};
 
 	public ClientScreenCommands(ClientScreenHistory screenHistory, LayoutAdjustmentEditor layoutEditor) {
 		this.screenHistory = screenHistory;
@@ -47,8 +62,9 @@ public class ClientScreenCommands {
 				.then(Commands.literal("rules").executes(this::showRules));
 		for (RuleAction action : RuleAction.values()) {
 			String name = action.name().toLowerCase(Locale.ROOT);
-			screens.then(Commands.literal(name).then(withScopes(
-					Commands.argument("screen-class", StringArgumentType.string()).suggests(this::suggestScreenClasses), this::explicitScreen, action)));
+			screens.then(Commands.literal(name)
+					.then(withScopes(Commands.argument("screen-class", StringArgumentType.string()).suggests(screenClassSuggestion.toBrigadier()),
+							this::explicitScreen, action)));
 			screens.then(withScopes(Commands.literal(name + "-last"), this::lastScreen, action));
 		}
 		dispatcher.register(Commands.literal("sii").then(screens).then(layoutCommands()));
@@ -56,12 +72,11 @@ public class ClientScreenCommands {
 
 	private <T extends ArgumentBuilder<CommandSourceStack, T>> T withScopes(T node, Function<CommandContext<CommandSourceStack>, String> screen,
 			RuleAction action) {
-		node.executes(context -> updateRule(context, screen.apply(context), action, List.of(), true));
+		node.executes(context -> updateRule(context, screen.apply(context), action, List.of(ScreenControlScope.CONTAINER, ScreenControlScope.TRANSFERS)));
 		for (ScreenControlScope scope : ScreenControlScope.values()) {
-			node.then(Commands.literal(scope.commandName()).executes(context -> updateRule(context, screen.apply(context), action, List.of(scope), false)));
+			node.then(Commands.literal(scope.commandName()).executes(context -> updateRule(context, screen.apply(context), action, List.of(scope))));
 		}
-		return node.then(
-				Commands.literal("all").executes(context -> updateRule(context, screen.apply(context), action, List.of(ScreenControlScope.values()), false)));
+		return node.then(Commands.literal("all").executes(context -> updateRule(context, screen.apply(context), action, List.of(ScreenControlScope.values()))));
 	}
 
 	private LiteralArgumentBuilder<CommandSourceStack> layoutCommands() {
@@ -72,13 +87,14 @@ public class ClientScreenCommands {
 			layoutEditor.cancelPending();
 			return message(context, "Pending layout adjustment canceled.");
 		}));
-		layout.then(Commands.literal("offset").then(
-				offsetAnchors(Commands.argument("screen-class", StringArgumentType.string()).suggests(this::suggestScreenClasses), this::explicitScreen)));
+		layout.then(Commands.literal("offset").then(offsetAnchors(
+				Commands.argument("screen-class", StringArgumentType.string()).suggests(screenClassSuggestion.toBrigadier()), this::explicitScreen)));
 		layout.then(offsetAnchors(Commands.literal("offset-last"), this::lastScreen));
 		for (boolean reset : List.of(false, true)) {
 			String name = reset ? "reset" : "show";
-			layout.then(Commands.literal(name).then(layoutAnchors(
-					Commands.argument("screen-class", StringArgumentType.string()).suggests(this::suggestScreenClasses), this::explicitScreen, reset)));
+			layout.then(Commands.literal(name)
+					.then(layoutAnchors(Commands.argument("screen-class", StringArgumentType.string()).suggests(screenClassSuggestion.toBrigadier()),
+							this::explicitScreen, reset)));
 			layout.then(layoutAnchors(Commands.literal(name + "-last"), this::lastScreen, reset));
 		}
 		return layout;
@@ -156,22 +172,14 @@ public class ClientScreenCommands {
 		return StringArgumentType.getString(context, "screen-class");
 	}
 
-	private int updateRule(CommandContext<CommandSourceStack> context, @Nullable String className, RuleAction action, List<ScreenControlScope> scopes,
-			boolean legacy) {
+	private int updateRule(CommandContext<CommandSourceStack> context, @Nullable String className, RuleAction action, List<ScreenControlScope> scopes) {
 		if (className == null) {
 			return 0;
 		}
-		if (legacy) {
-			changeRules(Config.CLIENT.includeScreenClasses, Config.CLIENT.excludeScreenClasses, className, action);
-			for (ScreenControlScope scope : List.of(ScreenControlScope.CONTAINER, ScreenControlScope.TRANSFERS)) {
-				changeRules(scope.included(), scope.excluded(), className, RuleAction.RESET);
-			}
-		} else {
-			for (ScreenControlScope scope : scopes) {
-				changeRules(scope.included(), scope.excluded(), className, action);
-			}
+		for (ScreenControlScope scope : scopes) {
+			changeRules(scope.included(), scope.excluded(), className, action);
 		}
-		String groups = legacy ? "container + transfers" : String.join(", ", scopes.stream().map(ScreenControlScope::commandName).toList());
+		String groups = String.join(", ", scopes.stream().map(ScreenControlScope::commandName).toList());
 		return message(context, action + " " + className + " [" + groups + "]. Changes apply when the next container opens.");
 	}
 
@@ -193,15 +201,13 @@ public class ClientScreenCommands {
 	}
 
 	private int showRules(CommandContext<CommandSourceStack> context) {
-		message(context,
-				"Legacy container + transfers: allow " + Config.CLIENT.includeScreenClasses.get() + "; block " + Config.CLIENT.excludeScreenClasses.get());
 		for (ScreenControlScope scope : ScreenControlScope.values()) {
 			message(context, scope.commandName() + ": allow " + scope.included().get() + "; block " + scope.excluded().get());
 		}
 		return 1;
 	}
 
-	private CompletableFuture<Suggestions> suggestScreenClasses(CommandContext<CommandSourceStack> context, SuggestionsBuilder builder) {
+	private CompletableFuture<Suggestions> suggestScreenClasses(SuggestionsBuilder builder) {
 		String remaining = builder.getRemainingLowerCase();
 		if (remaining.startsWith("\"")) {
 			remaining = remaining.substring(1);
@@ -221,8 +227,6 @@ public class ClientScreenCommands {
 		for (ClientScreenHistory.RecentScreen screen : screenHistory.recent(ClientScreenHistory.MAX_ENTRIES)) {
 			names.add(screen.screenClassName());
 		}
-		names.addAll(Config.CLIENT.includeScreenClasses.get());
-		names.addAll(Config.CLIENT.excludeScreenClasses.get());
 		for (ScreenControlScope scope : ScreenControlScope.values()) {
 			names.addAll(scope.included().get());
 			names.addAll(scope.excluded().get());

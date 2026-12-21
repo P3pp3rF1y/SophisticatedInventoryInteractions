@@ -64,8 +64,6 @@ public class Config {
 		public final ModConfigSpec.BooleanValue rememberSearchPhrase;
 		public final ModConfigSpec.EnumValue<DefaultPolicy> defaultScreenPolicy;
 		public final ModConfigSpec.IntValue minimumActionableContainerSlots;
-		public final ModConfigSpec.ConfigValue<List<? extends String>> excludeScreenClasses;
-		public final ModConfigSpec.ConfigValue<List<? extends String>> includeScreenClasses;
 		public final ModConfigSpec.ConfigValue<List<? extends String>> includeContainerScreenClasses;
 		public final ModConfigSpec.ConfigValue<List<? extends String>> excludeContainerScreenClasses;
 		public final ModConfigSpec.ConfigValue<List<? extends String>> includeTransferScreenClasses;
@@ -91,12 +89,7 @@ public class Config {
 							"With the default, anvils (2) are skipped while dispensers and droppers (9) are included.")
 					.translation(InventoryInteractionsTranslationHelper.INSTANCE.translConfig("minimumActionableContainerSlots"))
 					.defineInRange("minimumActionableContainerSlots", DEFAULT_MINIMUM_ACTIONABLE_CONTAINER_SLOTS, 0, Integer.MAX_VALUE);
-			excludeScreenClasses = defineStringList(builder, "exclude.screenClasses",
-					InventoryInteractionsTranslationHelper.INSTANCE.translConfig("exclude.screenClasses"), List.of());
-			includeScreenClasses = defineStringList(builder, "include.screenClasses",
-					InventoryInteractionsTranslationHelper.INSTANCE.translConfig("include.screenClasses"), List.of());
-			builder.comment("Group-specific rules override the legacy screen rules for that group.",
-					"Legacy rules apply to container controls and transfers; player sorting is allowed unless blocked separately.");
+			builder.comment("Rules apply independently to container controls, transfers and player sorting.");
 			includeContainerScreenClasses = defineScreenRules(builder, "container", "include");
 			excludeContainerScreenClasses = defineScreenRules(builder, "container", "exclude");
 			includeTransferScreenClasses = defineScreenRules(builder, "transfers", "include");
